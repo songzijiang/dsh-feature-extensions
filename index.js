@@ -32,6 +32,7 @@ import { HOST_FEATURES, toPluginFunction } from './lib/host-features.mjs'
 import { messageOf } from './lib/http-utils.mjs'
 import { mountConfigRoutes } from './lib/routes.js'
 import { createStore } from './lib/state.js'
+import { createAutoUpdater } from './lib/auto-update.mjs'
 
 export const name = 'dsh-feature-extensions'
 
@@ -49,6 +50,19 @@ export function apply(ctx, config) {
   const log = {
     info: (message) => logInfo(ctx, message),
     warn: (message) => logWarn(ctx, message),
+  }
+
+  // ------------------------------------------------------------ 自动更新（npm registry 安装时生效）
+  // 定时让 DSH 插件管理器检查并安装新的稳定兼容版；link:/本地路径、Git 安装会自动跳过。
+  // 失败只记日志，绝不影响七个功能本身。
+  try {
+    const autoUpdater = createAutoUpdater({ name, ctx, log, config })
+    ctx.effect(() => {
+      autoUpdater.start()
+      return () => autoUpdater.stop()
+    }, 'feature-extensions: auto update')
+  } catch (error) {
+    log.warn(`自动更新器未启动：${messageOf(error)}`)
   }
 
   // ------------------------------------------------------------ 开关仓库

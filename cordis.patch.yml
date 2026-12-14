@@ -1,0 +1,28 @@
+# dsh-feature-extensions bundle
+#
+# 行配置仅声明总开关与各功能的出厂默认细项；
+# 各功能的启用开关持久化在 $DSH_HOME/feature-extensions.json，可在设置页「功能拓展」实时切换。
+#
+# 功能 id：active-sessions / ui-scale / status-effects / deepseek-usage /
+#          ai-approval / multi-workspace / tool-gate
+- insert:
+    - id: dsh-feature-extensions
+      name: dsh-feature-extensions
+      config:
+        enabled: true
+        features:
+          tool-gate:
+            config:
+              sticky: true
+              # 未归组工具默认照常注入，确保新装插件开箱即用
+              unmatchedPolicy: visible
+          status-effects:
+            config:
+              intensity: full
+              pollMs: 300
+          ai-approval:
+            config:
+              # 模型判定不放行（含超时/异常等失败闭合）时直接拒绝本次提权，
+              # 不弹人工审批卡片，由 Agent 换方案继续。
+              # 改成 ask 可恢复「交回人工审批卡片」的旧行为。
+              denyOutcome: reject

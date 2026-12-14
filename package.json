@@ -1,0 +1,69 @@
+{
+  "name": "dsh-feature-extensions",
+  "version": "1.0.1",
+  "type": "module",
+  "description": "DSH 功能拓展套件：运行中会话聚合、界面缩放、状态动效、用量与花费统计、AI 审批、多文件夹工作区、工具渐进披露，在设置页「功能拓展」中按需独立开关",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "extensions",
+    "active-sessions",
+    "ui-scale",
+    "status-effects",
+    "deepseek-usage",
+    "ai-approval",
+    "multi-workspace",
+    "tool-gate"
+  ],
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "meta": {
+    "title": "功能拓展",
+    "description": "集运行中会话、界面缩放、状态动效、用量与花费、AI 审批、多文件夹工作区与工具披露于一体的增强插件套件，可在设置页按需逐项启用或关闭。"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "files": [
+    "index.js",
+    "lib/catalog.mjs",
+    "lib/client.js",
+    "lib/host-features.mjs",
+    "lib/http-utils.mjs",
+    "lib/routes.js",
+    "lib/state.js",
+    "features/*/index.js",
+    "features/*/lib/**/*.js",
+    "features/*/lib/**/*.mjs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "docs"
+  ],
+  "scripts": {
+    "build": "node tools/build-client.mjs",
+    "check": "node tools/build-client.mjs --check",
+    "test": "node tools/selftest.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/songzijiang/dsh-feature-extensions.git"
+  }
+}

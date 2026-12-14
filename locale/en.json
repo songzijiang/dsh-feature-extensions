@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Feature extensions",
+    "description": "Seven DSH enhancements merged into one plugin: active sessions, UI zoom, status effects, spend and usage, AI approval, multi-folder workspace, and tool disclosure. Toggle each one in Settings > Feature extensions; disabling a feature retires both its host half and its UI.",
+    "detail": "docs/DETAIL.md"
+  }
+}

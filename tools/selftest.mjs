@@ -319,6 +319,15 @@ for (const id of catalogIds) {
   check(`  ${id} 返回 { apply }`, ok, plugin === null ? 'null' : typeof plugin)
 }
 check('六个界面半边全部实例化成功', instantiated === 6, String(instantiated))
+{
+  const activeSessions = internals.pluginOf('active-sessions')
+  const inject = activeSessions?.inject ?? []
+  check(
+    'active-sessions 同时注入 uiSession 与 uiSession.sessionStatus',
+    inject.includes('uiSession') && inject.includes('uiSession.sessionStatus'),
+    JSON.stringify(inject),
+  )
+}
 
 // ================================================================ C. apply(ctx) 挂载
 

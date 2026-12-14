@@ -55,6 +55,7 @@ dsh-feature-extensions/
 - 所有本地管理接口均限定本机回环（loopback）并校验同源请求，防止跨站请求伪造（CSRF）。
 - 多文件夹工作区禁止将系统目录、磁盘根目录及常见凭据目录（如 `~/.ssh`、`~/.dsh` 等）添加为可写根。
 - 平台用量令牌仅读取用户主动保存的配置、环境变量或 DSH 凭据服务，不读取任何第三方工具配置。
+- 手动保存的平台用量令牌（`$DSH_HOME/dsh-deepseek-usage-token`）以明文存放在 `$DSH_HOME` 中；Windows 上 Node 的 `mode: 0o600` 不生效，访问控制依赖当前用户目录的默认 NTFS ACL。请勿将 `$DSH_HOME` 纳入云盘同步或压缩分享。
 
 ## 开发与测试
 

@@ -18,22 +18,32 @@
 
 需要 DSH 与 Node.js 20+。
 
+**方式一：从 npm 安装（推荐，支持自动更新）**
+
+- **桌面版（desktop profile）**：桌面版 profile 由 Electron 独占管理，在 DSH 插件页直接安装 `dsh-feature-extensions`，或在 DSH 中执行（会自动写入 `dependencies` 与 `dsh.profile.bundles`）：
+
+  ```text
+  plugin_manager(action="install_bundle", target="dsh-feature-extensions")
+  ```
+
+- **非桌面 profile（命令行）**：
+
+  ```bash
+  dsh plugin --profile <name> add dsh-feature-extensions
+  ```
+
+如需指定版本，写成 `dsh-feature-extensions@<版本>` 即可。安装完成后重启 DSH。只有 npm registry 安装才会启用下方「自动更新」。
+
+**方式二：本地源码安装（开发调试）**
+
 ```bash
 git clone https://github.com/songzijiang/dsh-feature-extensions.git
 ```
 
-把克隆目录装进目标 profile：桌面版 profile 由 Electron 独占管理，在 dsh 里用插件管理器
-`plugin_manager(action="install_bundle", target="link:<克隆目录的绝对路径>")`，它会同时写入
-`dependencies` 与 `dsh.profile.bundles`；非桌面 profile 也可以
-`dsh plugin --profile <name> add link:<克隆目录的绝对路径>`。装完重启 DSH。
+- 桌面版在 DSH 中执行：`plugin_manager(action="install_bundle", target="link:<克隆目录的绝对路径>")`
+- 非桌面 profile 可用：`dsh plugin --profile <name> add link:<克隆目录的绝对路径>`
 
-也可以直接从 npm 安装（只有这种 registry 安装才会启用自动更新）：
-
-```bash
-dsh plugin --profile <name> add dsh-feature-extensions@<版本>
-```
-
-或者在 DSH 里用 `plugin_manager(action="install_bundle", target="dsh-feature-extensions@<版本>")`。
+装完重启 DSH（`link:` 安装不参与自动更新）。
 
 ## 自动更新
 

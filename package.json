@@ -1,6 +1,6 @@
 {
   "name": "dsh-feature-extensions",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "type": "module",
   "description": "DSH 功能拓展套件：运行中会话聚合、界面缩放、状态动效、用量与花费统计、AI 审批、多文件夹工作区、工具渐进披露，在设置页「功能拓展」中按需独立开关",
   "keywords": [
@@ -41,7 +41,6 @@
     "lib/catalog.mjs",
     "lib/client.js",
     "lib/host-features.mjs",
-    "lib/auto-update.mjs",
     "lib/http-utils.mjs",
     "lib/routes.js",
     "lib/state.js",

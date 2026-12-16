@@ -18,7 +18,7 @@
 
 需要 DSH 与 Node.js 20+。
 
-**方式一：从 npm 安装（推荐，支持自动更新）**
+**方式一：从 npm 安装（推荐）**
 
 - **桌面版（desktop profile）**：桌面版 profile 由 Electron 独占管理，在 DSH 插件页直接安装 `dsh-feature-extensions`，或在 DSH 中执行（会自动写入 `dependencies` 与 `dsh.profile.bundles`）：
 
@@ -32,7 +32,7 @@
   dsh plugin --profile <name> add dsh-feature-extensions
   ```
 
-如需指定版本，写成 `dsh-feature-extensions@<版本>` 即可。安装完成后重启 DSH。只有 npm registry 安装才会启用下方「自动更新」。
+如需指定版本，写成 `dsh-feature-extensions@<版本>` 即可。安装完成后重启 DSH。
 
 **方式二：本地源码安装（开发调试）**
 
@@ -43,16 +43,7 @@ git clone https://github.com/songzijiang/dsh-feature-extensions.git
 - 桌面版在 DSH 中执行：`plugin_manager(action="install_bundle", target="link:<克隆目录的绝对路径>")`
 - 非桌面 profile 可用：`dsh plugin --profile <name> add link:<克隆目录的绝对路径>`
 
-装完重启 DSH（`link:` 安装不参与自动更新）。
-
-## 自动更新
-
-以 npm registry 方式装进 profile 后，插件默认自动保持最新：
-
-- 启动约 45 秒后首次检查，之后每 6 小时通过 DSH 官方插件管理器检查一次。只处理 registry 安装；`link:`、本地路径、Git 安装只记录跳过。
-- 只安装声明 bundle、稳定、未弃用且兼容当前 DSH 的最新版；升级走 DSH 官方 `pluginManager.updateBundle`，失败时自动恢复旧版本。总开关 `enabled: false` 时整个插件不启动，也不会自动更新。
-- 配置（`cordis.patch.yml` 的 `dsh-feature-extensions` 行）：`autoUpdate` 默认 `true`（改 `false` 只检查提示、不自动安装）；`updateCheckIntervalMs` 默认 6 小时（最小 1 分钟）；`updateFirstDelayMs` 默认 45 秒（最小 1 秒）。
-- 状态文件：`$DSH_HOME/dsh-feature-extensions-update.json`；检查与升级信息写入 DSH 主日志（`[feature-extensions]` 前缀）。
+装完重启 DSH。
 
 ## 目录结构
 

@@ -20,6 +20,9 @@
  *
  * 所有路由都做了：方法校验（405）、异常兜底（500 JSON，绝不把异常抛给 server）、
  * `cache-control: no-store`、请求体 1 MiB 上限、loopback 来源校验。
+ * 路由声明的准入是 `anonymous`：新版本 DSH 宿主的默认 `required` 会要求浏览器登录
+ * Cookie，而本机脚本（tool-gate-organize 技能）没有该 Cookie。所有路由在 wrap() 里
+ * 都先走 verifyLocalRequest 的环回 + 同源校验，不依赖宿主 Cookie。
  *
  * 降级策略
  * --------
@@ -780,7 +783,9 @@ export function createAdmin(deps = {}) {
     const disposers = []
     for (const [path, handler] of Object.entries(handlers)) {
       try {
-        const dispose = webServer.register({ kind: 'exact', path, handler: wrap(path, handler) })
+        // auth: 'anonymous' 只跳过宿主的 Cookie 准入；wrap() 里的 verifyLocalRequest
+        // 仍然限制来源为环回地址并检查 Host/Origin/Referer/Sec-Fetch-Site 与 JSON 类型。
+        const dispose = webServer.register({ kind: 'exact', path, auth: 'anonymous', handler: wrap(path, handler) })
         disposers.push(typeof dispose === 'function' ? dispose : noop)
       } catch (error) {
         warn(`注册路由 ${path} 失败：${messageOf(error)}`)

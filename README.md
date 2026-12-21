@@ -81,6 +81,7 @@ dsh-feature-extensions/
 node tools/build-client.mjs          # 构建 lib/client.js
 node tools/build-client.mjs --check  # 校验源码与构建产物一致性
 node tools/selftest.mjs              # 运行完整自测
+node tools/tool-gate-selftest.mjs    # tool-gate 新旧 registry 兼容自测
 ```
 
 ## 许可证

@@ -185,6 +185,74 @@ function resolveLogPath() {
 }
 
 /**
+ * Normalize one entry from either tool registry generation into the small
+ * catalog record tool-gate needs. DSH 0.3's `getAll()` returns full
+ * ToolDefinitions (execute, output, guidance, ...); only the model-facing
+ * schema fields belong in the size estimate.
+ */
+function catalogEntry(entry, fromDefinition) {
+  if (entry === null || entry === undefined || typeof entry !== 'object') return undefined
+  const name = entry.name
+  if (typeof name !== 'string' || name.length === 0) return undefined
+  const description = typeof entry.description === 'string' ? entry.description : ''
+  let wire = entry
+  if (fromDefinition) {
+    // Mirrors dsh-tools projectToolSchema(): these are the fields sent to the
+    // model. Do not stringify callbacks, output schemas, or guidance text.
+    wire = { name, description, parameters: entry.parameters }
+    if (entry.deferLoading === true) wire.deferLoading = true
+  }
+  let chars = 0
+  try {
+    chars = JSON.stringify(wire).length
+  } catch {
+    // A malformed definition must still be gateable by name.
+    try {
+      chars = JSON.stringify({ name, description }).length
+    } catch {
+      chars = 0
+    }
+  }
+  return { name, chars, description }
+}
+
+/**
+ * Read the complete tool catalog across DSH registry generations.
+ *
+ * - DSH <= 0.2: `ctx.tools.schemas()` returned the wire-shaped schemas.
+ * - DSH >= 0.3: `ctx.tools.getAll()` (no scope) returns the unscoped view of
+ *   the selected root. That view is not narrowed by any agent's restrict(),
+ *   so gate recalculations keep seeing tools it previously denied. Do not
+ *   pass an agent here: `getAll(agent)` is the post-restriction view.
+ * - Before a root is mounted, `getAll()` throws TOOL_REGISTRY_UNAVAILABLE;
+ *   an empty catalog is the safe fallback until tools/change retriggers us.
+ */
+export function readToolCatalog(service) {
+  if (service === null || service === undefined) return []
+  if (typeof service.schemas === 'function') {
+    try {
+      const schemas = service.schemas()
+      if (Array.isArray(schemas)) {
+        return schemas.map(entry => catalogEntry(entry, false)).filter(Boolean)
+      }
+    } catch {
+      // Fall through to the newer API (old implementations may not have it).
+    }
+  }
+  if (typeof service.getAll === 'function') {
+    try {
+      const definitions = service.getAll()
+      if (Array.isArray(definitions)) {
+        return definitions.map(entry => catalogEntry(entry, true)).filter(Boolean)
+      }
+    } catch {
+      // Root is not mounted yet; tools/change will cause a fresh read.
+    }
+  }
+  return []
+}
+
+/**
  * 装配门控。
  * @param ctx Host 插件上下文
  * @param config 已解析的插件配置
@@ -243,7 +311,7 @@ export function createGate(ctx, config = {}) {
   let lastInjection = null
   /** sessionId -> { active, count, chars, tools, at } */
   const sessions = new Map()
-  /** 门控目录（ctx.tools.schemas() 里的工具名）快照 —— guard 只对这些工具负责。 */
+  /** 门控目录（schemas() / getAll() 里的工具名）快照 —— guard 只对这些工具负责。 */
   const catalogNames = new Set()
 
   function log(line) {
@@ -269,33 +337,14 @@ export function createGate(ctx, config = {}) {
 
   /** 全局工具（不受任何 per-agent 限制影响），带 schema 体积。 */
   function globalTools() {
-    try {
-      const schemas = ctx.tools?.schemas?.()
-      if (!Array.isArray(schemas)) return []
-      const out = []
-      for (const schema of schemas) {
-        const name = schema?.name
-        if (typeof name !== 'string') continue
-        let chars = 0
-        try {
-          chars = JSON.stringify(schema).length
-        } catch {
-          chars = 0
-        }
-        // description 一并带上：界面上要能说明「这个工具是干嘛的」
-        const description = typeof schema?.description === 'string' ? schema.description : ''
-        out.push({ name, chars, description })
-      }
-      // 刷新「门控目录」快照。schemas() 暂时不可用时（返回空）保留上一份快照，
-      // 否则 guard 会因为目录为空而变成全放行。
-      if (out.length > 0) {
-        catalogNames.clear()
-        for (const tool of out) catalogNames.add(tool.name)
-      }
-      return out
-    } catch {
-      return []
+    const out = readToolCatalog(ctx.tools)
+    // 刷新「门控目录」快照。根注册表暂不可用时（返回空）保留上一份快照，
+    // 否则 guard 会因为目录为空而变成全放行。
+    if (out.length > 0) {
+      catalogNames.clear()
+      for (const tool of out) catalogNames.add(tool.name)
     }
+    return out
   }
 
   /** 该工具是否「受管」：被 never/always/strict 或某条规则的 match 覆盖。 */
@@ -634,7 +683,7 @@ export function createGate(ctx, config = {}) {
       if (mode === 'never') {
         return `工具 "${name}" 被披露规则设为「始终不注入」。要使用它，请编辑 ${rulesPath} 的 ## never 段落。`
       }
-      // ② 门控目录外的工具：目录 = ctx.tools.schemas()（插件 / provider / MCP 注册的
+      // ② 门控目录外的工具：目录来自工具注册表（插件 / provider / MCP 注册的
       //    工具）。DSH 内核工具与 agent preset 注册的传输层不在其中（0.2.2 起内核工具
       //    按 agent scope 注册），门控拿不到它们的注册来源、无法安全判定，按插件
       //    README 的「官方内置工具始终豁免」放行（`## never` 已在上面先行拦截）。

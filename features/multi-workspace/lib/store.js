@@ -169,6 +169,11 @@ function isBlockedResolvedPath(candidate) {
     const blocked = `${home}/${name}`
     if (norm === blocked || norm.startsWith(`${blocked}/`)) return true
   }
+  // 自定义 DSH_HOME（可能含明文令牌/插件配置）同样禁止被加成会话可写根。
+  const dshHome = normalizePath(typeof process.env.DSH_HOME === 'string' && process.env.DSH_HOME.trim() !== ''
+    ? process.env.DSH_HOME.trim()
+    : `${home}/.dsh`)
+  if (dshHome !== '/' && (norm === dshHome || norm.startsWith(`${dshHome}/`))) return true
 
   const systemRoots = process.platform === 'win32'
     ? [

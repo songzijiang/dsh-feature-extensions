@@ -810,7 +810,7 @@ export function apply(ctx, rawConfig) {
 
   // 5) `/ai-approval` 诊断命令：看状态与最近判定记录（记录读审计日志，不占内存）。
   ctx.inject(['commands'], (scope) => {
-    scope.commands.register({
+    const disposeCommand = scope.commands.register({
       name: 'ai-approval',
       description: '查看 AI 审批状态与最近的判定记录（审计日志见 $DSH_HOME/ai-approval/decisions.jsonl）',
       input: { hint: '[<条数>]' },
@@ -840,6 +840,8 @@ export function apply(ctx, rawConfig) {
         return { kind: 'success', text: [...head, '', `最近 ${recent.length} 条：`, ...rows].join('\n') }
       },
     })
+    if (typeof disposeCommand === 'function') scope.effect?.(() => disposeCommand)
+    else if (disposeCommand && typeof disposeCommand.dispose === 'function') scope.effect?.(() => () => disposeCommand.dispose())
   })
 
   log(`已挂载：预设 ${[...presetSet].join(' / ')}，审计日志 ${AUDIT_FILE}`)

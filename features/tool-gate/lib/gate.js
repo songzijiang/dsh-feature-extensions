@@ -403,6 +403,13 @@ export function createGate(ctx, config = {}) {
     return out
   }
 
+  /** 一条规则实际能放行的工具：allow 为空 = match 全放，否则只放行与 allow 精确匹配的那部分。 */
+  function allowedToolsOfRule(rule) {
+    if (!Array.isArray(rule?.match)) return []
+    if (!Array.isArray(rule.allow) || rule.allow.length === 0) return [...rule.match]
+    return rule.match.filter((name) => matchesAny(name, rule.allow))
+  }
+
   /** 待处理输入（inbox）：即将进入本轮/本步的用户消息。 */
   function pendingText(agent) {
     let out = ''
@@ -519,9 +526,15 @@ export function createGate(ctx, config = {}) {
         if (!valid.has(name)) state.primedRules.delete(name)
       }
       const deny = computeDeny(state)
-      applyRestriction(agent, state, deny)
-      recordInjection(agent, state, deny)
-      snapshotSession(agent, state, deny)
+      const applied = applyRestriction(agent, state, deny)
+      if (applied) {
+        recordInjection(agent, state, deny)
+        snapshotSession(agent, state, deny)
+      } else {
+        // restrict 没装上：旧限制已经被释放，此刻实际是「全部可见」。
+        // 状态快照也按实际放行来报，不能继续宣称新 deny 已生效。
+        snapshotSession(agent, state, [])
+      }
     } catch (error) {
       log(`recompute failed session=${sessionIdOf(agent)}: ${error?.message ?? error}`)
     } finally {
@@ -577,10 +590,10 @@ export function createGate(ctx, config = {}) {
 
   function applyRestriction(agent, state, deny) {
     const scoped = agent?.ctx?.get?.('tools')
-    if (scoped === undefined || scoped === null || typeof scoped.restrict !== 'function') return
+    if (scoped === undefined || scoped === null || typeof scoped.restrict !== 'function') return true
 
     const signature = deny.join('\n')
-    if (signature === state.signature) return
+    if (signature === state.signature) return true
 
     let lift
     try {
@@ -589,7 +602,15 @@ export function createGate(ctx, config = {}) {
     } catch (error) {
       // 保守放行：装不上限制时保持工具可见，而不是让会话失去能力。
       log(`restrict failed session=${sessionIdOf(agent)}: ${error?.message ?? error}`)
-      return
+      const previous = state.lift
+      state.lift = () => {}
+      state.signature = null
+      try {
+        previous?.()
+      } catch {
+        /* 旧限制回收失败也不影响放行 */
+      }
+      return false
     }
     const previous = state.lift
     state.lift = lift
@@ -600,6 +621,7 @@ export function createGate(ctx, config = {}) {
       /* 旧限制回收失败不影响新限制 */
     }
     log(`session=${sessionIdOf(agent)} active=[${[...state.active].sort().join(',')}] deny=${deny.length}`)
+    return true
   }
 
   function attach(agent) {
@@ -653,6 +675,9 @@ export function createGate(ctx, config = {}) {
   use(
     () =>
       ctx.on('tools/change', () => {
+        // 即使还没有 attach 任何 agent，也要先刷新目录快照：新工具第一次被调用时
+        // guard 依赖 catalogNames 判断“这个工具归门控管”，过期快照会直接放行。
+        globalTools()
         for (const agent of [...states.keys()]) recompute(agent)
       }),
     'tools-change',
@@ -689,7 +714,10 @@ export function createGate(ctx, config = {}) {
       //    README 的「官方内置工具始终豁免」放行（`## never` 已在上面先行拦截）。
       //    它们本来也不在 computeDeny 的遍历范围里，restrict 也管不到它们，这里放行
       //    只是让 guard 与 computeDeny 保持一致，受管工具不会漏网。
-      if (!catalogNames.has(name)) return undefined
+      if (!catalogNames.has(name)) {
+        globalTools()
+        if (!catalogNames.has(name)) return undefined
+      }
       const state = states.get(agent)
       if (activeRuleFor(name, rules, state.active) !== undefined) return undefined
       recompute(agent)
@@ -742,18 +770,12 @@ export function createGate(ctx, config = {}) {
 
   /**
    * 重新读规则文件并让所有会话重算。
-   * 同一事件循环 tick 内的重复调用会被合并：writeRules 自身已重载，而设置页的
-   * 契约要求写完之后再调一次 reload() —— 两次读到的是同一份文件，没必要重算两遍。
+   * 不做同 tick 去重：连续两次写入后第二次 reload 若被吞掉，内存规则会停留在
+   * 第一次的结果，与磁盘分裂；多读一次小文件远比分叉安全。
    */
-  let reloadPending = false
   function reloadRules() {
     // 规则是直接注入的（测试/特殊部署）：没有文件可重载，保持现状
     if (injectedRules) return rules
-    if (reloadPending) return rules
-    reloadPending = true
-    queueMicrotask(() => {
-      reloadPending = false
-    })
     let nextLoaded
     try {
       nextLoaded = loadRules(rulesPath)
@@ -816,7 +838,7 @@ export function createGate(ctx, config = {}) {
     for (const rule of rules.rules) {
       const sample = rule.keywords.slice(0, 4).join(' / ')
       const purpose = typeof rule.desc === 'string' && rule.desc.trim().length > 0 ? ` — ${rule.desc.trim()}` : ''
-      lines.push(`- ${rule.name}（${rule.match.length} 个工具）${purpose}`)
+      lines.push(`- ${rule.name}（${allowedToolsOfRule(rule).length} 个工具）${purpose}`)
       lines.push(`  触发词：${sample.length > 0 ? sample : '（无，只能申请）'}`)
     }
     return [
@@ -939,6 +961,14 @@ export function createGate(ctx, config = {}) {
           }
         }
         const targets = requested.length > 0 ? requested : rules.rules.map((rule) => rule.name)
+        if (!inspect && state === undefined) {
+          return {
+            enabled: [],
+            failed: [],
+            tools: [],
+            note: '当前会话尚未接入工具门控，未能启用任何工具组；请确认工具披露功能已开启并重新打开会话。',
+          }
+        }
         const enabled = []
         const failed = []
         const tools = new Set()
@@ -948,7 +978,7 @@ export function createGate(ctx, config = {}) {
             failed.push(name)
             continue
           }
-          for (const tool of rule.match) tools.add(tool)
+          for (const tool of allowedToolsOfRule(rule)) tools.add(tool)
           if (inspect) continue
           if (state !== undefined) {
             state.active.add(rule.name)
@@ -1018,6 +1048,8 @@ export function createGate(ctx, config = {}) {
   function saveGroup(name, patch) {
     const group = typeof name === 'string' ? name.trim() : ''
     if (group.length === 0) return { ok: false, error: '缺少分组名' }
+    const blocked = rulesWriteBlocked()
+    if (blocked !== null) return blocked
     const existing = rules.rules.find((item) => item.name === group)
     const merged = {
       match: Array.isArray(patch?.match) ? patch.match : (existing?.match ?? []),
@@ -1039,6 +1071,8 @@ export function createGate(ctx, config = {}) {
   function dropGroup(name) {
     const group = typeof name === 'string' ? name.trim() : ''
     if (group.length === 0) return { ok: false, error: '缺少分组名' }
+    const blocked = rulesWriteBlocked()
+    if (blocked !== null) return blocked
     const current = readMarkdownSafe()
     const next = removeGroup(current, group)
     if (next === current) return { ok: false, error: `找不到分组「${group}」` }
@@ -1054,6 +1088,8 @@ export function createGate(ctx, config = {}) {
     if (source.length === 0 || target.length === 0) return { ok: false, error: '缺少分组名' }
     if (source === target) return { ok: true, changed: false }
     if (rules.rules.some((item) => item.name === target)) return { ok: false, error: `已存在同名分组「${target}」` }
+    const blocked = rulesWriteBlocked()
+    if (blocked !== null) return blocked
     const current = readMarkdownSafe()
     const next = renameGroup(current, source, target)
     if (next === current) return { ok: false, error: `找不到分组「${source}」` }
@@ -1071,6 +1107,8 @@ export function createGate(ctx, config = {}) {
     const name = typeof group === 'string' ? group.trim() : ''
     if (target.length === 0) return { ok: false, error: '缺少 tool' }
     if (name.length === 0) return { ok: false, error: '缺少 group' }
+    const blocked = rulesWriteBlocked()
+    if (blocked !== null) return blocked
     const current = readMarkdownSafe()
     const next = assignToolToGroup(current, target, name)
     if (next === current) return { ok: true, changed: false }
@@ -1116,6 +1154,8 @@ export function createGate(ctx, config = {}) {
       return { markdown: loaded.markdown }
     },
     writeRules: (markdown) => {
+      const blocked = rulesWriteBlocked()
+      if (blocked !== null) return blocked
       saveRules(markdown, rulesPath)
       reloadRules()
       return { ok: true }
@@ -1136,5 +1176,15 @@ export function createGate(ctx, config = {}) {
     } catch {
       return ''
     }
+  }
+
+  /**
+   * 启动时规则文件读了但失败（权限/占用等非 ENOENT 错误）→ loaded.markdown 是空串。
+   * 此时任何“读出来改一改再写回”的操作都会把用户原有规则清空；与 admin 的
+   * tool-mode 路由一样，全部拒绝写入，等下一次成功重载再说。
+   */
+  function rulesWriteBlocked() {
+    if (loaded.readError === undefined) return null
+    return { ok: false, error: `规则文件读取失败，已中止写入以免覆盖原文件：${loaded.readError}` }
   }
 }

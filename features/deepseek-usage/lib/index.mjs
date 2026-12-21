@@ -166,7 +166,14 @@ export function resolveRange(opts = {}, now = new Date()) {
   let end
   let label
 
-  const okDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+  // 不只校验格式：2026-00-01 / 2026-02-31 这类会被 Date.UTC 进位成别的日期，
+  // 让 aggregate 的日循环产出一整段错乱日期、把日均费用算错几十倍。
+  const okDate = (v) => {
+    if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+    const [year, month, day] = v.split('-').map(Number)
+    const date = new Date(Date.UTC(year, month - 1, day))
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  }
   const custom = okDate(opts.start) && okDate(opts.end)
   // 默认窗口 = 今天；显式给了 preset 用它，给了完整自定义区间才用区间。
   const preset = PRESETS.includes(opts.preset) ? opts.preset : (custom ? null : DEFAULT_PRESET)
@@ -1156,7 +1163,7 @@ export function apply(ctx, rawConfig) {
 
   // 模型工具：让 agent 也能直接查用量
   try {
-    ctx.tools.register({
+    const disposeTool = ctx.tools.register({
       name: 'deepseek_key_usage',
       description:
         '查询 DeepSeek 账号下每个 API Key 的用量（token 与费用，按 key/模型/日拆分）。数据来自 platform.deepseek.com 用量接口，需先在面板或环境变量/凭据中配置 DEEPSEEK_PLATFORM_TOKEN。时间段支持 preset（today / yesterday / 7d / 30d / month / lastMonth / lifetime）或自定义 start+end；可选 keys（tracking_id 列表）过滤；若配置了 DEEPSEEK_API_KEY 将附带账户余额 balance。',
@@ -1247,6 +1254,8 @@ export function apply(ctx, rawConfig) {
         }
       },
     })
+    if (typeof disposeTool === 'function') ctx.effect(() => disposeTool)
+    else if (disposeTool && typeof disposeTool.dispose === 'function') ctx.effect(() => () => disposeTool.dispose())
   } catch (e) {
     console.error(`[${name}] 工具注册失败`, msg(e))
   }
@@ -1394,7 +1403,7 @@ export function apply(ctx, rawConfig) {
   })
 
   ctx.inject(['commands'], (scope) => {
-    scope.commands.register({
+    const disposeCommand = scope.commands.register({
       name: 'turn-cost',
       description: '查看 DeepSeek 费用估算状态与当前峰谷计价口径',
       handler: () => {
@@ -1412,6 +1421,8 @@ export function apply(ctx, rawConfig) {
         return { kind: 'success', text: rows.join('\n') }
       },
     })
+    if (typeof disposeCommand === 'function') scope.effect?.(() => disposeCommand)
+    else if (disposeCommand && typeof disposeCommand.dispose === 'function') scope.effect?.(() => () => disposeCommand.dispose())
   })
 
   ctx.effect(() => () => {

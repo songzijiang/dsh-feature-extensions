@@ -348,7 +348,7 @@ function serializeRuleBody(patch) {
  */
 export function applyGroupRule(markdown, name, patch) {
   const lines = String(markdown ?? '').split(/\r?\n/)
-  const want = `rule: ${String(name).trim()}`.toLowerCase()
+  const want = String(name).trim().toLowerCase()
   let start = -1
   let end = -1
 
@@ -357,7 +357,8 @@ export function applyGroupRule(markdown, name, patch) {
     if (!trimmed.startsWith('## ')) continue
     const title = trimmed.slice(3).trim().toLowerCase()
     if (start === -1) {
-      if (title === want) start = index
+      // 与 parseRules 一致：`## rule:名字` / `## rule: 名字` 都算同一段。
+      if (title.startsWith('rule:') && title.slice(5).trim() === want) start = index
       continue
     }
     end = index
@@ -415,7 +416,7 @@ export function assignToolToGroup(markdown, tool, groupName) {
 
 /** 定位一个 `## rule: 名字` 段落的行区间。 */
 function findRuleSection(lines, name) {
-  const want = `rule: ${String(name).trim()}`.toLowerCase()
+  const want = String(name).trim().toLowerCase()
   let start = -1
   let end = -1
   for (let index = 0; index < lines.length; index++) {
@@ -423,7 +424,7 @@ function findRuleSection(lines, name) {
     if (!trimmed.startsWith('## ')) continue
     const title = trimmed.slice(3).trim().toLowerCase()
     if (start === -1) {
-      if (title === want) start = index
+      if (title.startsWith('rule:') && title.slice(5).trim() === want) start = index
       continue
     }
     end = index

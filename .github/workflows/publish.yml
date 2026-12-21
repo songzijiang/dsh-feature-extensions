@@ -29,5 +29,8 @@ jobs:
       - name: Use npm with Trusted Publishing support
         run: npm install -g npm@^11.19.0
 
+      - name: Verify client bundle matches sources
+        run: npm run check
+
       - name: Publish
         run: npm publish --provenance --access public

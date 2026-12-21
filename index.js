@@ -125,6 +125,7 @@ export function apply(ctx, config) {
     } else {
       const fiber = current.fiber
       current.fiber = undefined
+      failures.delete(id)
       if (fiber !== undefined) {
         current.pending = current.pending.then(() => safeDispose(fiber)).catch(NOOP)
         log.info(`已卸载宿主功能 ${id}`)

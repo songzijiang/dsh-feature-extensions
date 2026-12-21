@@ -96,7 +96,10 @@ export function createMultiWorkspaceHost(ctx, config) {
     let best
     for (const workspace of registryList()) {
       if (typeof workspace?.path !== 'string' || workspace.path.length === 0) continue
-      const stamp = typeof workspace.createdAt === 'string' ? workspace.createdAt : ''
+      // 缺失时间戳的工作区排到最后，不能因为空串比任何 ISO 时间都小而抢占默认工作区。
+      const stamp = typeof workspace.createdAt === 'string' && workspace.createdAt.trim() !== ''
+        ? workspace.createdAt
+        : '\uffff'
       if (best === undefined || stamp < best.stamp) best = { stamp, path: workspace.path }
     }
     return best?.path

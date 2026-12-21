@@ -15,6 +15,9 @@ import {
   createGate,
   readToolCatalog,
 } from '../features/tool-gate/lib/gate.js'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 let passed = 0
 let failed = 0
@@ -285,6 +288,43 @@ section('C. DSH <= 0.2：schemas() 回退兼容')
 
 section('D. 内置工具清单健全性')
 check('BUILTIN_TOOLS 含仍常驻的核心工具', ['read', 'write', 'pwsh', 'web_fetch', 'todo_write'].every(name => BUILTIN_TOOLS.includes(name)), JSON.stringify(BUILTIN_TOOLS))
+
+section('E. 规则读取失败保护与 allow 子集')
+{
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-tool-gate-readerr-'))
+  try {
+    const host = makeHost('modern')
+    for (const definition of demoDefinitions()) host.definitions.set(definition.name, definition)
+    // 把 rulesPath 指向一个目录：loadRules 读它必抛 EISDIR（非 ENOENT），
+    // 此时 loaded.markdown 为空但绝不能允许任何“读改写”把原规则清掉。
+    const gate = createGate(host.ctx, { watch: false, diagnostics: false, rulesPath: dir })
+    const saved = gate.saveGroup('新组', { match: ['mcp__demo__write'], keywords: ['写'], allow: [], desc: '' })
+    check('规则读取失败时拒绝保存分组', saved.ok === false, JSON.stringify(saved))
+    const assigned = gate.assignTool('mcp__demo__write', 'demo 读取')
+    check('规则读取失败时拒绝改归组', assigned.ok === false, JSON.stringify(assigned))
+    const written = gate.writeRules('## always\nmcp__demo__write\n')
+    check('规则读取失败时拒绝整份改写', written.ok === false, JSON.stringify(written))
+    gate.stopWatching()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  const host = makeHost('modern')
+  for (const definition of demoDefinitions()) host.definitions.set(definition.name, definition)
+  const rules = demoRules()
+  rules.rules[0].allow = ['mcp__demo__read']
+  const gate = createGate(host.ctx, { ...baseConfig('allow-subset'), rules })
+  const agent = host.makeAgent('allow-agent')
+  gate.attach(agent)
+  const control = host.definitions.get(CONTROL_TOOL)
+  const result = await control.execute({ groups: ['demo 读取'], inspect: true }, { agent })
+  check('allow 子集：inspect 只列出真正会被放行的工具',
+    JSON.stringify(result.tools) === '["mcp__demo__read"]', JSON.stringify(result.tools))
+  const desc = host.definitions.get(CONTROL_TOOL)?.description || ''
+  check('allow 子集：能力目录按实际放行数计数（不是 match 全长）',
+    desc.includes('demo 读取（1 个工具）'), desc.split('\n').slice(0, 12).join(' | '))
+  gate.stopWatching()
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) {

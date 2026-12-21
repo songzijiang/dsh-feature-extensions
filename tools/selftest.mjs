@@ -576,6 +576,137 @@ await flush(40)
 check('总开关关闭时不挂子插件', offRun.plugins.length === 0, JSON.stringify(offRun.plugins))
 check('总开关关闭时不注册路由', offRun.routes.length === 0, JSON.stringify(offRun.routes))
 
+// ================================================================ F. 运行中会话 → 工作区联动
+
+section('F. 点击运行中会话：工作区只联动选中，不滚动列表')
+const activeBody = readFileSync(join(root, 'features', 'active-sessions', 'client.body.js'), 'utf8')
+const revealFrom = activeBody.indexOf('/** 官方工作区列表给每一行留的稳定标记')
+const revealTo = activeBody.indexOf('/** 等 React 提交完再动 DOM')
+check('可截取 reveal 相关函数用于回归测试', revealFrom >= 0 && revealTo > revealFrom)
+const revealApi = vm.runInNewContext(
+  `${activeBody.slice(revealFrom, revealTo)}\n;({ revealSessionRow, revealAfterGroup })`,
+  { SLOT_SELECTOR: '[data-slot="sidebar.workspaces"]' },
+)
+
+function makeRevealDoc(rows) {
+  return {
+    querySelector(selector) {
+      return selector === '[data-slot="sidebar.workspaces"]' ? { querySelectorAll: () => rows } : null
+    },
+  }
+}
+function revealRow(key, options = {}) {
+  const row = {
+    key,
+    expanded: options.expanded,
+    scrollCount: 0,
+    getAttribute(name) {
+      if (name === 'data-row-key') return key
+      if (name === 'aria-expanded') return row.expanded === undefined ? null : String(row.expanded)
+      return null
+    },
+    click() {
+      if (options.onClick) options.onClick()
+    },
+    scrollIntoView() {
+      row.scrollCount += 1
+    },
+  }
+  return row
+}
+
+{
+  const existing = revealRow('session:s1')
+  const handled = revealApi.revealSessionRow(makeRevealDoc([existing]), 'ws1', 's1', () => {})
+  check('会话行已在 DOM：识别到它', handled === true)
+  check('会话行已在 DOM：不调用 scrollIntoView', existing.scrollCount === 0, String(existing.scrollCount))
+}
+
+{
+  const rows = []
+  const scheduled = []
+  const group = revealRow('workspace:ws1', {
+    expanded: false,
+    onClick() {
+      group.expanded = true
+      rows.push(revealRow('session:s2'))
+    },
+  })
+  rows.push(group)
+  const doc = makeRevealDoc(rows)
+  const handled = revealApi.revealSessionRow(doc, 'ws1', 's2', (fn) => scheduled.push(fn))
+  check('分组折叠：点击分组展开', group.expanded === true)
+  check('分组折叠：等一帧再复查', scheduled.length === 1, String(scheduled.length))
+  check('分组折叠：展开阶段不滚动', rows.every((row) => row.scrollCount === 0))
+  for (const fn of scheduled.splice(0)) fn()
+  check('分组折叠：复查时会话行已露出', rows.some((row) => row.key === 'session:s2'))
+  check('分组折叠：复查后也不调用 scrollIntoView', rows.every((row) => row.scrollCount === 0))
+  check('分组折叠：返回已处理', handled === true)
+}
+
+{
+  const rows = []
+  const scheduled = []
+  let overflowClicked = 0
+  rows.push(revealRow('workspace:ws1', { expanded: true }))
+  rows.push(
+    revealRow('overflow:ws1', {
+      onClick() {
+        overflowClicked += 1
+        rows.push(revealRow('session:s3'))
+      },
+    }),
+  )
+  const handled = revealApi.revealSessionRow(makeRevealDoc(rows), 'ws1', 's3', (fn) => scheduled.push(fn))
+  check('超出限额：点开「其余 N 个」', overflowClicked === 1, String(overflowClicked))
+  check('超出限额：会话行露出但不滚动', rows.some((row) => row.key === 'session:s3') && rows.every((row) => row.scrollCount === 0))
+  check('超出限额：不需要再排程', scheduled.length === 0 && handled === true)
+}
+
+{
+  const rows = []
+  const scheduled = []
+  let overflowClicked = 0
+  const group = revealRow('workspace:ws1', {
+    expanded: false,
+    onClick() {
+      group.expanded = true
+      rows.push(
+        revealRow('overflow:ws1', {
+          onClick() {
+            overflowClicked += 1
+            rows.push(revealRow('session:s4'))
+          },
+        }),
+      )
+    },
+  })
+  rows.push(group)
+  const handled = revealApi.revealSessionRow(makeRevealDoc(rows), 'ws1', 's4', (fn) => scheduled.push(fn))
+  check('分组折叠且超出限额：先点开分组', handled === true && group.expanded === true && group.getAttribute('aria-expanded') === 'true')
+  check('分组折叠且超出限额：复查前不碰限额按钮', overflowClicked === 0 && scheduled.length === 1)
+  for (const fn of scheduled.splice(0)) fn()
+  check('分组折叠且超出限额：复查后点开「其余 N 个」', overflowClicked === 1, String(overflowClicked))
+  check(
+    '分组折叠且超出限额：目标行露出且全程不滚动',
+    rows.some((row) => row.key === 'session:s4') && rows.every((row) => row.scrollCount === 0),
+  )
+}
+
+{
+  const rows = []
+  let groupClicks = 0
+  const group = revealRow('workspace:ws1', {
+    expanded: true,
+    onClick() {
+      groupClicks += 1
+    },
+  })
+  rows.push(group)
+  const handled = revealApi.revealSessionRow(makeRevealDoc(rows), 'ws1', 'missing-session', () => {})
+  check('分组已展开但找不到会话行：不重复点分组（不会误折叠）', groupClicks === 0 && handled === false)
+}
+
 // ================================================================ 结论
 
 console.log(`\n已通过 ${passed} 项，失败 ${failed} 项`)

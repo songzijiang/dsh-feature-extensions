@@ -75,6 +75,11 @@ dsh-feature-extensions/
 - 平台用量令牌仅读取用户主动保存的配置、环境变量或 DSH 凭据服务，不读取任何第三方工具配置。
 - 手动保存的平台用量令牌（`$DSH_HOME/dsh-deepseek-usage-token`）以明文存放在 `$DSH_HOME` 中；Windows 上 Node 的 `mode: 0o600` 不生效，访问控制依赖当前用户目录的默认 NTFS ACL。请勿将 `$DSH_HOME` 纳入云盘同步或压缩分享。
 
+### 1.1.6 兼容
+
+- 适配 DSH 0.4.0-rc.1：多工作区主目录改读 Workspace 默认环境（`environments.mainDirectory`），会话归属优先按会话 id 查询；运行中会话的 `uiSession` 子服务注入键改为 `uiSession:sessionStatus`。
+- 声明 `engines.dsh: ^0.4.0-rc.1`。
+
 ### 1.1.5 修复
 
 - 工具披露：`rules.md` 启动读取失败后拒绝任何分组 / 归组 / 整份改写，不再用空内容覆盖原规则；`restrict` 应用失败会释放旧限制并按实际放行更新快照；冷启动 / 新工具注册时先刷新目录快照再放行 guard；同一 tick 连续保存不再吞掉第二次重载；控制工具按 `allow` 子集统计并列出真正会放行的工具；`## rule:` 标题有无空格都可编辑。

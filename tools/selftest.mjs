@@ -323,8 +323,8 @@ check('六个界面半边全部实例化成功', instantiated === 6, String(inst
   const activeSessions = internals.pluginOf('active-sessions')
   const inject = activeSessions?.inject ?? []
   check(
-    'active-sessions 同时注入 uiSession 与 uiSession.sessionStatus',
-    inject.includes('uiSession') && inject.includes('uiSession.sessionStatus'),
+    'active-sessions 同时注入 uiSession 与 uiSession:sessionStatus',
+    inject.includes('uiSession') && inject.includes('uiSession:sessionStatus'),
     JSON.stringify(inject),
   )
 }

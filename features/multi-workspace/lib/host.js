@@ -95,12 +95,13 @@ export function createMultiWorkspaceHost(ctx, config) {
   function earliestWorkspaceDirectory() {
     let best
     for (const workspace of registryList()) {
-      if (typeof workspace?.path !== 'string' || workspace.path.length === 0) continue
+      const directory = mainDirectoryOf(workspace)
+      if (directory.length === 0) continue
       // 缺失时间戳的工作区排到最后，不能因为空串比任何 ISO 时间都小而抢占默认工作区。
       const stamp = typeof workspace.createdAt === 'string' && workspace.createdAt.trim() !== ''
         ? workspace.createdAt
         : '\uffff'
-      if (best === undefined || stamp < best.stamp) best = { stamp, path: workspace.path }
+      if (best === undefined || stamp < best.stamp) best = { stamp, path: directory }
     }
     return best?.path
   }
@@ -142,20 +143,56 @@ export function createMultiWorkspaceHost(ctx, config) {
   }
 
   /**
+   * 工作区主目录。DSH 0.4 起 Workspace 不再有 path：主目录是它默认环境的第一个目录；
+   * 读不到时回退旧版 workspace.path，便于在 0.3 上继续运行。
+   */
+  function mainDirectoryOf(workspace) {
+    if (workspace === undefined || workspace === null) return ''
+    const registry = service('workspaceRegistry')
+    const environmentId = workspace.defaultEnvironmentId
+    if (typeof environmentId === 'string' && environmentId.length > 0) {
+      try {
+        const value = registry?.environments?.mainDirectory?.(environmentId)
+        if (typeof value === 'string' && value.length > 0) return value
+      } catch (error) {
+        log('warn', `读取工作区默认环境主目录失败：${messageOf(error)}`)
+      }
+    }
+    return typeof workspace.path === 'string' ? workspace.path : ''
+  }
+
+  /**
+   * store 读写需要带 `path` 的工作区对象。0.4 的 Workspace 实体已没有 path，
+   * 这里用主目录补齐成视图再交给 store，store 自身的持久化格式保持不变。
+   */
+  function workspaceView(workspace) {
+    if (workspace === undefined || workspace === null) return undefined
+    const path = mainDirectoryOf(workspace)
+    if (workspace.path === path) return workspace
+    return {
+      id: typeof workspace.id === 'string' ? workspace.id : undefined,
+      title: typeof workspace.title === 'string' ? workspace.title : undefined,
+      createdAt: typeof workspace.createdAt === 'string' ? workspace.createdAt : undefined,
+      updatedAt: typeof workspace.updatedAt === 'string' ? workspace.updatedAt : undefined,
+      path,
+    }
+  }
+
+  /**
    * 按会话的原始 cwd 找所属工作区。
    * 先精确匹配（官方工作区就是按 canonical cwd 归属的），再退回到最长前缀匹配（「位于其下」）。
    */
   function workspaceForDirectory(directory) {
     if (typeof directory !== 'string' || directory.length === 0) return undefined
     const list = registryList()
-    const exact = list.find(workspace => samePath(workspace?.path, directory))
+    const exact = list.find(workspace => samePath(mainDirectoryOf(workspace), directory))
     if (exact !== undefined) return exact
     const normalized = directory.replace(/\\/g, '/').replace(/\/+$/, '')
     const lower = process.platform === 'win32' ? normalized.toLowerCase() : normalized
     let best
     let bestLen = -1
     for (const workspace of list) {
-      const primary = typeof workspace?.path === 'string' ? workspace.path.replace(/\\/g, '/').replace(/\/+$/, '') : ''
+      const primary = mainDirectoryOf(workspace).replace(/\\/g, '/').replace(/\/+$/, '')
       if (primary.length === 0) continue
       const root = process.platform === 'win32' ? primary.toLowerCase() : primary
       const prefix = root.endsWith('/') ? root : `${root}/`
@@ -169,15 +206,36 @@ export function createMultiWorkspaceHost(ctx, config) {
     return best
   }
 
+  /**
+   * 找会话所属工作区。DSH 0.4 起归属按会话 id 记账（不再看会话目录），
+   * 所以先问注册表；查不到再退回按 cwd 匹配。
+   */
+  function resolveSessionWorkspace(session) {
+    const sessionId = typeof session?.id === 'string' ? session.id : ''
+    if (sessionId.length > 0) {
+      const registry = service('workspaceRegistry')
+      if (typeof registry?.resolveBySession === 'function') {
+        try {
+          const found = registry.resolveBySession(sessionId)
+          if (found) return found
+        } catch {
+          /* 退回目录匹配 */
+        }
+      }
+    }
+    return workspaceForDirectory(session?.header?.cwd)
+  }
+
   /** 确保所有工作区都有状态目录；幂等，带 5 秒节流。 */
   function ensureAll(force = false) {
     const now = Date.now()
     if (!force && now - lastEnsureAt < 5000) return
     lastEnsureAt = now
     for (const workspace of registryList()) {
-      if (typeof workspace?.id !== 'string' || typeof workspace?.path !== 'string') continue
+      const view = workspaceView(workspace)
+      if (typeof workspace?.id !== 'string' || typeof view?.path !== 'string' || view.path.length === 0) continue
       try {
-        store.ensureWorkspace(workspace)
+        store.ensureWorkspace(view)
       } catch (error) {
         log('warn', `初始化工作区「${workspace.title ?? workspace.id}」失败：${messageOf(error)}`)
       }
@@ -186,8 +244,9 @@ export function createMultiWorkspaceHost(ctx, config) {
 
   /** 供工具/路由使用的可序列化状态。 */
   function stateOf(workspace) {
-    if (!workspace) return undefined
-    const state = store.readState(workspace)
+    const view = workspaceView(workspace)
+    if (!view || typeof view.path !== 'string' || view.path.length === 0) return undefined
+    const state = store.readState(view)
     return {
       workspaceId: state.workspaceId,
       title: state.title,
@@ -242,14 +301,14 @@ export function createMultiWorkspaceHost(ctx, config) {
     const session = agent?.session
     if (!session || typeof session.id !== 'string') return
 
-    const workspace = workspaceForDirectory(session.header?.cwd)
+    const workspace = resolveSessionWorkspace(session)
     if (!workspace) {
       revokeGrants(session.id)
       return
     }
     let state
     try {
-      state = store.readState(workspace)
+      state = store.readState(workspaceView(workspace))
     } catch (error) {
       log('warn', `读取工作区状态失败：${messageOf(error)}`)
       return
@@ -308,13 +367,13 @@ export function createMultiWorkspaceHost(ctx, config) {
 
   // ── 系统提示 ──────────────────────────────────────────────────────────────────
 
-  /** 为某个 cwd 生成系统提示片段；找不到工作区时返回空串。 */
-  function promptTextFor(directory) {
-    const workspace = workspaceForDirectory(directory)
+  /** 为某个会话（或 cwd）生成系统提示片段；找不到工作区时返回空串。 */
+  function promptTextFor(session) {
+    const workspace = resolveSessionWorkspace(session)
     if (!workspace) return ''
     let state
     try {
-      state = store.readState(workspace)
+      state = store.readState(workspaceView(workspace))
     } catch {
       return ''
     }
@@ -375,7 +434,7 @@ export function createMultiWorkspaceHost(ctx, config) {
       return registryList().find(workspace => (workspace?.title ?? '') === wanted)
     }
     const cwd = exec?.agent?.session?.header?.cwd
-    return workspaceForDirectory(cwd)
+    return resolveSessionWorkspace(exec?.agent?.session) ?? workspaceForDirectory(cwd)
   }
 
   function buildToolDefinition() {
@@ -453,10 +512,11 @@ export function createMultiWorkspaceHost(ctx, config) {
           if (action === 'add' || action === 'remove') {
             const raw = typeof args?.path === 'string' ? args.path.trim() : ''
             if (raw.length === 0) return { ok: false, action, message: `${action} 需要一个 path 参数。` }
-            const resolved = isDirectory(raw) ? resolve(raw) : resolve(workspace.path, raw)
+            const resolved = isDirectory(raw) ? resolve(raw) : resolve(mainDirectoryOf(workspace), raw)
+            const view = workspaceView(workspace)
             const result = action === 'add'
-              ? store.addFolder(workspace, resolved)
-              : store.removeFolder(workspace, resolved)
+              ? store.addFolder(view, resolved)
+              : store.removeFolder(view, resolved)
             if (!result.ok) return { ok: false, action, message: result.reason ?? '操作失败' }
             syncAllAgents()
             const state = stateOf(workspace)
@@ -518,7 +578,8 @@ export function createMultiWorkspaceHost(ctx, config) {
       const cwd = (typeof cwdParam === 'string' && cwdParam.length > 0 ? cwdParam : undefined)
         ?? (await cwdOfSession(sessionId))
       const data = snapshot()
-      const workspace = cwd ? workspaceForDirectory(cwd) : undefined
+      const workspace = (sessionId ? resolveSessionWorkspace({ id: sessionId }) : undefined)
+        ?? (cwd ? workspaceForDirectory(cwd) : undefined)
       const current = workspace ? stateOf(workspace) : undefined
       sendJson(res, 200, {
         ok: true,
@@ -557,8 +618,8 @@ export function createMultiWorkspaceHost(ctx, config) {
           sendJson(res, 400, { ok: false, error: '缺少 path' })
           return
         }
-        const resolved = isDirectory(raw) ? resolve(raw) : resolve(workspace.path, raw)
-        const result = store.addFolder(workspace, resolved)
+        const resolved = isDirectory(raw) ? resolve(raw) : resolve(mainDirectoryOf(workspace), raw)
+        const result = store.addFolder(workspaceView(workspace), resolved)
         if (!result.ok) {
           sendJson(res, 400, { ok: false, error: result.reason ?? '添加失败' })
           return
@@ -569,7 +630,7 @@ export function createMultiWorkspaceHost(ctx, config) {
       }
       if (action === 'remove') {
         const raw = typeof body.path === 'string' ? body.path.trim() : ''
-        const result = store.removeFolder(workspace, raw)
+        const result = store.removeFolder(workspaceView(workspace), raw)
         if (!result.ok) {
           sendJson(res, 400, { ok: false, error: result.reason ?? '移除失败' })
           return
@@ -741,9 +802,9 @@ export function createMultiWorkspaceHost(ctx, config) {
           interpolate: false,
           text: (context) => {
             try {
-              const directory = context?.agent?.session?.header?.cwd
-              if (typeof directory !== 'string' || directory.length === 0) return ''
-              return promptTextFor(directory)
+              const session = context?.agent?.session
+              if (session === undefined || session === null) return ''
+              return promptTextFor(session)
             } catch {
               return ''
             }

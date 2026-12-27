@@ -2009,7 +2009,8 @@
       // `uiSession.sessionStatus` 是 DSH 0.3.0 里单独声明的子服务：
       // 只注入 `uiSession` 而不同时注入它，读 `uiSession.sessionStatus` 会被 Cordis 的
       // 属性守卫拒绝（cannot get property "uiSession.sessionStatus" without inject）。
-      inject: ['slots', 'sessions', 'layout', 'uiSession', 'uiSession.sessionStatus', 'workspaces'],
+      // 0.4 起关联服务键用 `:` 连接（属性访问写法仍是 uiSession.sessionStatus）。
+      inject: ['slots', 'sessions', 'layout', 'uiSession', 'uiSession:sessionStatus', 'workspaces'],
       apply: apply
     }
 

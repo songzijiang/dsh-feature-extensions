@@ -75,6 +75,10 @@ dsh-feature-extensions/
 - 平台用量令牌仅读取用户主动保存的配置、环境变量或 DSH 凭据服务，不读取任何第三方工具配置。
 - 手动保存的平台用量令牌（`$DSH_HOME/dsh-deepseek-usage-token`）以明文存放在 `$DSH_HOME` 中；Windows 上 Node 的 `mode: 0o600` 不生效，访问控制依赖当前用户目录的默认 NTFS ACL。请勿将 `$DSH_HOME` 纳入云盘同步或压缩分享。
 
+### 1.1.7 修复
+
+- AI 审批：适配 Cordis 4.x 的 `ctx.on` 签名，`approval/request` 监听器改用 `{ prepend: true }` 注册，重新排在 Web / 远程审批应答者之前。旧写法传布尔 `true` 不生效，监听器排到队尾，模型判定与审计均不触发（DSH 0.4.0-rc.1 / Cordis 4.3.0）。
+
 ### 1.1.6 兼容
 
 - 适配 DSH 0.4.0-rc.1：多工作区主目录改读 Workspace 默认环境（`environments.mainDirectory`），会话归属优先按会话 id 查询；运行中会话的 `uiSession` 子服务注入键改为 `uiSession:sessionStatus`。

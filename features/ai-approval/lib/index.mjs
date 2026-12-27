@@ -585,7 +585,7 @@ export function apply(ctx, rawConfig) {
     return next()
   })
 
-  // 2) AI 审批应答者。prepend，抢在 Web UI 应答者之前。
+  // 2) AI 审批应答者。prepend，抢在 Web UI 应答者之前（Cordis 4.x 第三参是 EventOptions）。
   ctx.on(
     'approval/request',
     async (request, next) => {
@@ -664,7 +664,9 @@ export function apply(ctx, rawConfig) {
       if (autoReject) return 'rejected'
       return next()
     },
-    true,
+    // Cordis 4.x 的 ctx.on 第三参是 EventOptions；旧写法传布尔 true 不会置 prepend，
+    // 监听器会排到 Web/远程审批应答者之后，AI 审批永远轮不到（DSH 0.4 起）。
+    { prepend: true },
   )
 
   // 3) 该工具调用结算时，把这一步的 AI 判定作为一条可见（折叠）记录随结果附回对话。

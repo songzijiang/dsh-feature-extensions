@@ -96,11 +96,11 @@
 
     /** 五个可配置条目 → 出厂效果；`click` 是本地鼠标左键。 */
     const DEFAULT_EFFECTS = Object.freeze({
-      complete: 'fireworks',
-      tool: 'meteor',
+      complete: 'confetti',
+      tool: 'none',
       ask: 'halo',
-      error: 'ripple',
-      click: 'halo',
+      error: 'stardust',
+      click: 'ripple',
     })
 
     const STATE_ROWS = [

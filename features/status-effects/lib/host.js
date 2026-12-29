@@ -78,11 +78,11 @@ export const STATE_KINDS = Object.freeze(['complete', 'tool', 'ask', 'error', 'c
 
 /** 每个状态的出厂效果。 */
 export const DEFAULT_EFFECTS = Object.freeze({
-  complete: 'fireworks',
-  tool: 'meteor',
+  complete: 'confetti',
+  tool: 'none',
   ask: 'halo',
-  error: 'ripple',
-  click: 'halo',
+  error: 'stardust',
+  click: 'ripple',
 })
 
 const DSH_HOME = resolveDshHome()
